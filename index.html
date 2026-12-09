@@ -256,31 +256,29 @@
 <div id="looseLayer"></div>
 
 <script>
-// 矢印の色：赤・青・黄・緑
 const COLORS = {
   R: '#e11d48', // 赤
   B: '#1d4ed8', // 青
   Y: '#eab308', // 黄
   G: '#16a34a'  // 緑
 };
+const COLOR_KEYS = ['R', 'B', 'Y', 'G'];
 
-// 完成状態から生成（解なしを防ぐ）
-const MASTER_SOLVED = [
-  { edges: [{c:'B', t:'T'}, {c:'Y', t:'T'}, {c:'G', t:'H'}, {c:'R', t:'H'}] },
-  { edges: [{c:'R', t:'T'}, {c:'G', t:'T'}, {c:'B', t:'H'}, {c:'Y', t:'H'}] },
-  { edges: [{c:'Y', t:'T'}, {c:'B', t:'T'}, {c:'R', t:'H'}, {c:'G', t:'H'}] },
-  { edges: [{c:'G', t:'T'}, {c:'R', t:'T'}, {c:'Y', t:'H'}, {c:'B', t:'H'}] },
-  { edges: [{c:'B', t:'T'}, {c:'Y', t:'T'}, {c:'G', t:'H'}, {c:'R', t:'H'}] },
-  { edges: [{c:'R', t:'T'}, {c:'G', t:'T'}, {c:'B', t:'H'}, {c:'Y', t:'H'}] },
-  { edges: [{c:'Y', t:'T'}, {c:'B', t:'T'}, {c:'R', t:'H'}, {c:'G', t:'H'}] },
-  { edges: [{c:'G', t:'T'}, {c:'R', t:'T'}, {c:'Y', t:'H'}, {c:'B', t:'H'}] },
-  { edges: [{c:'B', t:'T'}, {c:'Y', t:'T'}, {c:'G', t:'H'}, {c:'R', t:'H'}] }
+// フォールバック用の検証済み唯一解セット
+const FALLBACK_SOLVED = [
+  { edges: [{c:'Y', t:'T'}, {c:'G', t:'T'}, {c:'R', t:'H'}, {c:'B', t:'T'}] },
+  { edges: [{c:'Y', t:'T'}, {c:'B', t:'T'}, {c:'R', t:'T'}, {c:'G', t:'H'}] },
+  { edges: [{c:'Y', t:'T'}, {c:'R', t:'T'}, {c:'G', t:'H'}, {c:'B', t:'H'}] },
+  { edges: [{c:'R', t:'T'}, {c:'G', t:'H'}, {c:'B', t:'T'}, {c:'Y', t:'T'}] },
+  { edges: [{c:'R', t:'H'}, {c:'Y', t:'H'}, {c:'B', t:'T'}, {c:'G', t:'T'}] },
+  { edges: [{c:'G', t:'T'}, {c:'B', t:'T'}, {c:'R', t:'H'}, {c:'Y', t:'T'}] },
+  { edges: [{c:'B', t:'H'}, {c:'G', t:'H'}, {c:'R', t:'T'}, {c:'Y', t:'T'}] },
+  { edges: [{c:'B', t:'H'}, {c:'Y', t:'T'}, {c:'R', t:'T'}, {c:'G', t:'T'}] },
+  { edges: [{c:'R', t:'T'}, {c:'G', t:'T'}, {c:'B', t:'T'}, {c:'Y', t:'H'}] }
 ];
 
-const PIECES = MASTER_SOLVED.map(p => ({
-  edges: p.edges.map(e => ({ c: e.c, t: e.t }))
-}));
-
+let MASTER_SOLVED = [];
+let PIECES = [];
 let piecesState = [];
 let topZ = 10;
 let activeDrag = null;
@@ -292,6 +290,177 @@ let elapsedSeconds = 0;
 let timerInterval = null;
 let isGameCleared = false;
 let usedAutoSolve = false;
+
+// --- 唯一解パズル自動生成器 ---
+function countSolutions(pieces) {
+  let sols = 0;
+  // 回転済みの全パターンを事前計算
+  const allRots = pieces.map(p => {
+    const rots = [];
+    for (let r = 0; r < 4; r++) {
+      rots.push([
+        p.edges[(0 - r + 4) % 4],
+        p.edges[(1 - r + 4) % 4],
+        p.edges[(2 - r + 4) % 4],
+        p.edges[(3 - r + 4) % 4]
+      ]);
+    }
+    return rots;
+  });
+
+  const grid = new Array(9).fill(null);
+
+  function backtrack(idx, usedMask) {
+    if (sols > 4) return; // 全体回転(4通り)を超えたら即打ち切り
+    if (idx === 9) {
+      sols++;
+      return;
+    }
+    const r = Math.floor(idx / 3);
+    const c = idx % 3;
+
+    for (let pid = 0; pid < 9; pid++) {
+      if (usedMask & (1 << pid)) continue;
+      const pRots = allRots[pid];
+      for (let rot = 0; rot < 4; rot++) {
+        const e = pRots[rot];
+        if (c > 0) {
+          const le = grid[idx - 1][1];
+          if (le.c !== e[3].c || le.t === e[3].t) continue;
+        }
+        if (r > 0) {
+          const ue = grid[idx - 3][2];
+          if (ue.c !== e[0].c || ue.t === e[0].t) continue;
+        }
+        grid[idx] = e;
+        backtrack(idx + 1, usedMask | (1 << pid));
+      }
+    }
+  }
+
+  backtrack(0, 0);
+  return sols;
+}
+
+function generateUniquePuzzle() {
+  for (let attempt = 0; attempt < 25000; attempt++) {
+    // 1. 内部12辺の矢印の向きをランダムに決定（外周はTにしてHを最小化）
+    const types = Array.from({ length: 3 }, () =>
+      Array.from({ length: 3 }, () => ['T', 'T', 'T', 'T'])
+    );
+
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 2; c++) {
+        if (Math.random() < 0.5) {
+          types[r][c][1] = 'T'; types[r][c + 1][3] = 'H';
+        } else {
+          types[r][c][1] = 'H'; types[r][c + 1][3] = 'T';
+        }
+      }
+    }
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 3; c++) {
+        if (Math.random() < 0.5) {
+          types[r][c][2] = 'T'; types[r + 1][c][0] = 'H';
+        } else {
+          types[r][c][2] = 'H'; types[r + 1][c][0] = 'T';
+        }
+      }
+    }
+
+    // 2. 各駒で「Hの対面（180度向かい合い）ゼロ」かつ「Hは最大2個（直角のみ）」を判定
+    let validDirs = true;
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        const t = types[r][c];
+        const hCount = (t[0] === 'H') + (t[1] === 'H') + (t[2] === 'H') + (t[3] === 'H');
+        if (hCount > 2) { validDirs = false; break; }
+        if ((t[0] === 'H' && t[2] === 'H') || (t[1] === 'H' && t[3] === 'H')) {
+          validDirs = false; break;
+        }
+      }
+      if (!validDirs) break;
+    }
+    if (!validDirs) continue;
+
+    // 3. 内部12辺の色をランダムに割り当て、各駒で色被りがないか確認
+    const cols = Array.from({ length: 3 }, () =>
+      Array.from({ length: 3 }, () => [null, null, null, null])
+    );
+
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 2; c++) {
+        const col = COLOR_KEYS[Math.floor(Math.random() * 4)];
+        cols[r][c][1] = col;
+        cols[r][c + 1][3] = col;
+      }
+    }
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 3; c++) {
+        const col = COLOR_KEYS[Math.floor(Math.random() * 4)];
+        cols[r][c][2] = col;
+        cols[r + 1][c][0] = col;
+      }
+    }
+
+    let validCols = true;
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        const assigned = cols[r][c].filter(x => x !== null);
+        if (new Set(assigned).size !== assigned.length) {
+          validCols = false; break;
+        }
+      }
+      if (!validCols) break;
+    }
+    if (!validCols) continue;
+
+    // 4. 外周の辺に残り色を割り当てて「各駒4色すべて異なる」を完成
+    const candidatePieces = [];
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        const used = new Set(cols[r][c].filter(x => x !== null));
+        const rem = COLOR_KEYS.filter(k => !used.has(k));
+        // remをシャッフル
+        for (let i = rem.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [rem[i], rem[j]] = [rem[j], rem[i]];
+        }
+        let remIdx = 0;
+        const edges = [];
+        for (let d = 0; d < 4; d++) {
+          const color = cols[r][c][d] !== null ? cols[r][c][d] : rem[remIdx++];
+          edges.push({ c: color, t: types[r][c][d] });
+        }
+        candidatePieces.push({ edges });
+      }
+    }
+
+    // 5. 9駒すべて異なるデザイン（回転同型なし）か確認
+    const canonSet = new Set();
+    for (const p of candidatePieces) {
+      let minStr = null;
+      for (let r = 0; r < 4; r++) {
+        const s = [0, 1, 2, 3].map(d => {
+          const e = p.edges[(d - r + 4) % 4];
+          return e.c + e.t;
+        }).join('');
+        if (minStr === null || s < minStr) minStr = s;
+      }
+      canonSet.add(minStr);
+    }
+    if (canonSet.size < 9) continue;
+
+    // 6. 全探索で解の数が「4（＝全体回転4通りのみ＝本質的に1通り）」か判定
+    if (countSolutions(candidatePieces) === 4) {
+      return candidatePieces;
+    }
+  }
+  // 万が一制限回数内に見つからなかった場合のフォールバック
+  return FALLBACK_SOLVED.map(p => ({
+    edges: p.edges.map(e => ({ c: e.c, t: e.t }))
+  }));
+}
 
 function startTimerIfNeeded() {
   if (isGameCleared || timerInterval !== null) return;
@@ -613,6 +782,13 @@ function scatterOut() {
 
 function shuffleBoard() {
   resetStats();
+
+  // セッションごとに新しい唯一解パズルを生成
+  MASTER_SOLVED = generateUniquePuzzle();
+  PIECES = MASTER_SOLVED.map(p => ({
+    edges: p.edges.map(e => ({ c: e.c, t: e.t }))
+  }));
+
   const order = [0, 1, 2, 3, 4, 5, 6, 7, 8];
   for (let i = order.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
