@@ -4,6 +4,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>矢っ解なweb</title>
+<meta property="og:url" content="https://keitagame.github.io/yakkai/" />
+<meta property="og:type" content="article" />
+<meta property="og:title" content="web" />
+<meta property="og:description" content="パズルです。" />
+<meta property="og:site_name" content="「矢っ解」なウェブ" />
+<meta property="og:image" content="https://keitagame.github.io/yakkai/ogpimg.png" />
+
+<!-- X (旧Twitter) 用の設定 -->
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:site" content="@keita_sprint" />
 <style>
   * {
     box-sizing: border-box;
@@ -498,7 +508,7 @@ function render() {
 
 function shareToX() {
   const sec = elapsedSeconds.toFixed(1);
-  const text = `矢っ解なwebパズルをクリア！\nクリアタイム：${sec}秒\n手数：${moveCount}手\n#矢っ解なパズル`;
+  const text = `矢っ解なwebパズルをクリア！\nクリアタイム：${sec}秒\n手数：${moveCount}手\n#矢っ解なパズル\nhttps://keitagame.github.io/yakkai/`;
   const url = `https://x.com/intent/tweet?text=${encodeURIComponent(text)}`;
   window.open(url, '_blank', 'noopener,noreferrer');
 }
